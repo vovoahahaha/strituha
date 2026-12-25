@@ -1,6 +1,6 @@
-let sv = JSON.parse(localStorage.getItem('drf3')) || { m: 500, u: new Array(0), s: 0, t: 0 };
-const save = () => localStorage.setItem('drf3', JSON.stringify(sv));
-const CARS = new Array(
+let sv = JSON.parse(localStorage.getItem('drf5')) || { m: 500, u: Array.of(0), s: 0, t: 0 };
+const save = () => localStorage.setItem('drf5', JSON.stringify(sv));
+const CARS = Array.of(
   { id: 0, n: "ВАЗ-2107 «Жигули»", p: 0, c: 0x2ecc71, r: 0xffffff, sp: 0.72, ml: 1.0, d: "Народная классика" },
   { id: 1, n: "Нива 4x4 «Танк»", p: 2500, c: 0xd63031, r: 0xd63031, sp: 0.80, ml: 1.2, d: "Тяжелый таран" },
   { id: 2, n: "Почтовый Фургон", p: 6000, c: 0x0984e3, r: 0xffffff, sp: 0.85, ml: 1.5, d: "+50% к деньгам!" },
@@ -61,7 +61,7 @@ document.getElementById('go').onclick = () => {
   play = true;
 };
 
-const coins = new Array(), bots = new Array(), deb = new Array();
+const coins = Array.of(), bots = Array.of();
 const rx = z => Math.sin(z * 0.045) * 14;
 function seg(z) {
   const s = new THREE.Mesh(new THREE.BoxGeometry(13, 0.1, 4.4), new THREE.MeshLambertMaterial({ color: 0x2d3436 }));
