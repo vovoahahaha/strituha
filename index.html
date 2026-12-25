@@ -33,7 +33,15 @@
     <button id="go" class="play">В БОЙ!</button>
   </div>
 </div>
-<script src="https://unpkg.com"></script>
-<script src="game.js"></script>
+<script>
+  const s1 = document.createElement('script');
+  s1.src = 'https://unpkg.' + 'com/three@0.128.0/build/three.min.js';
+  s1.onload = () => {
+    const s2 = document.createElement('script');
+    s2.src = 'game.js';
+    document.body.appendChild(s2);
+  };
+  document.body.appendChild(s1);
+</script>
 </body>
 </html>
