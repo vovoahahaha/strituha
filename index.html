@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Боевой Дрифт РФ</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div class="top">
+    <div><div class="lbl">DRIFT</div><div class="val" id="sc">0</div></div>
+    <div class="pill">💰 <span id="hm">0</span> ₽</div>
+  </div>
+  <div id="pop"></div>
+  <button id="bash">ТАРАН-РЫВОК</button>
+</div>
+<div id="gar">
+  <div>
+    <div class="top"><div class="ttl">БОЕВОЙ ДРИФТ РФ</div><div class="pill">💰 <span id="gm">0</span> ₽</div></div>
+    <div class="atm">
+      <div><b>🏧 БАНКОМАТ (+1 500 ₽)</b><br><small>Ролик раз в 10 мин</small></div>
+      <button id="abtn">ЗАБРАТЬ</button>
+    </div>
+  </div>
+  <div class="box">
+    <div class="nav">
+      <button id="pr">◀</button>
+      <div><b id="cn">ВАЗ-2107</b><br><small id="cd">Классика дрифта</small></div>
+      <button id="nx">▶</button>
+    </div>
+    <button id="go" class="play">В БОЙ!</button>
+  </div>
+</div>
+<script src="https://unpkg.com"></script>
+<script src="game.js"></script>
+</body>
+</html>
