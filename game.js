@@ -349,7 +349,6 @@ function spawnCoinAt(z) {
   sc_el.add(cn);
   coins.push(cn);
 }
-
 function getOccupiedLanesInWindow(z, windowSize, excludeBot) {
   const occupied = new Set();
   for (const other of bots) {
@@ -537,7 +536,6 @@ function showResult(bonus) {
     pCar.position.x = rx(pCar.position.z);
   };
 }
-
 function updateTraffic(cs, u) {
   for (let i = bots.length - 1; i >= 0; i--) {
     const b = bots.at(i);
@@ -594,7 +592,6 @@ function updateTraffic(cs, u) {
     b.m.position.set(roadX + b.curLane, 0, b.z);
 
     const dxRoad = rx(b.z - 1.5) - roadX;
-    const baseYaw = -Math.atan2
     const baseYaw = -Math.atan2(dxRoad, 1.5);
     b.m.rotation.y = baseYaw + b.steer;
 
