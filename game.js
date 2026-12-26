@@ -25,8 +25,8 @@ abtn.onclick = () => { if (Date.now() >= sv.t) { sv.m += 25000; sv.t = Date.now(
 const sc_el = new THREE.Scene();
 sc_el.background = new THREE.Color(0xff9f7f);
 sc_el.fog = new THREE.Fog(0xff9f7f, 40, 105);
-const cam = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.1, 150);
-const ren = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+const cam = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 200);
+const ren = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, powerPreference: "high-performance" });
 ren.setSize(innerWidth, innerHeight);
 ren.setPixelRatio(Math.min(devicePixelRatio, 2));
 
@@ -120,11 +120,13 @@ const asphaltTex = makeAsphaltTexture();
 const coins = [], bots = [], smk = [], deb = [];
 const ROAD_W = 26;
 const LANES = [-8, 0, 8];
-const SEG_LEN = 4.2;
+const SEG_LEN = 6; // длиннее, чтобы перекрывать щели
+const SEG_STEP = 4; // шаг меньше длины = перекрытие
 
 function seg(z) {
   const g = new THREE.Group();
-  const x = rx(z), nx = rx(z - SEG_LEN);
+  const x = rx(z), nx = rx(z - SEG_STEP);
+  // дорога длиннее шага -> перекрытие
   const rd = new THREE.Mesh(new THREE.BoxGeometry(ROAD_W, 0.12, SEG_LEN), new THREE.MeshLambertMaterial({ map: asphaltTex }));
   g.add(rd);
   [-4.3, 4.3].forEach(off => {
@@ -136,7 +138,7 @@ function seg(z) {
     const bd = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, SEG_LEN), new THREE.MeshLambertMaterial({ color: cCol }));
     bd.position.set(bx, 0.08, 0); g.add(bd);
   });
-  g.position.set(x, 0.02, z); g.rotation.y = Math.atan2(nx - x, -SEG_LEN); sc_el.add(g);
+  g.position.set(x, 0.02, z); g.rotation.y = Math.atan2(nx - x, -SEG_STEP); sc_el.add(g);
 
   if (Math.abs(z) % 15 === 0) {
     const lane = LANES[Math.floor(Math.random() * LANES.length)];
@@ -151,7 +153,7 @@ function seg(z) {
     bots.push({ m: bm, sp: 0.35 + Math.random()*0.15, off: lane, near: false });
   }
 }
-for (let z = 21; z > -140; z -= SEG_LEN) { seg(z); lz = z; }
+for (let z = 21; z > -140; z -= SEG_STEP) { seg(z); lz = z; }
 
 const pop = t => { document.getElementById('pop').innerText = t; setTimeout(() => document.getElementById('pop').innerText = "", 850); };
 window.addEventListener('touchstart', e => { if (e.target.id !== 'bash') st = e.touches.item(0).clientX < innerWidth/2 ? 1 : -1; });
@@ -205,7 +207,7 @@ function loop() {
     if (chg >= 100) bBtn.classList.add('on');
 
     document.getElementById('sc').innerText = Math.floor(dist).toLocaleString('ru-RU') + " м";
-    while (lz > pCar.position.z - 140) { lz -= SEG_LEN; seg(lz); }
+    while (lz > pCar.position.z - 140) { lz -= SEG_STEP; seg(lz); }
 
     const bi = ((Math.floor(Math.abs(pCar.position.z) / 500) % BIOMES.length) + BIOMES.length) % BIOMES.length;
     if (bi !== lastBiome) {
@@ -266,7 +268,11 @@ function loop() {
 
   gr.position.z = pCar.position.z;
   const sx = shk > 0 ? (Math.random()-0.5)*0.8 : 0; if (shk > 0) shk -= 0.016;
-  cam.position.set(pCar.position.x + sx, 16, pCar.position.z + 14);
+  // Камера адаптируется под ширину экрана
+  const aspect = innerWidth / innerHeight;
+  const camY = aspect < 1 ? 20 : 16;
+  const camZ = aspect < 1 ? 18 : 14;
+  cam.position.set(pCar.position.x + sx, camY, pCar.position.z + camZ);
   cam.lookAt(pCar.position.x, 0, pCar.position.z - 8);
   ren.render(sc_el, cam);
 }
