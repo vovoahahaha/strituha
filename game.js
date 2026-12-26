@@ -24,7 +24,7 @@ abtn.onclick = () => { if (Date.now() >= sv.t) { sv.m += 25000; sv.t = Date.now(
 
 const sc_el = new THREE.Scene();
 sc_el.background = new THREE.Color(0xff9f7f);
-sc_el.fog = new THREE.Fog(0xff9f7f, 40, 105);
+sc_el.fog = new THREE.Fog(0xff9f7f, 50, 130);
 const cam = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 200);
 const ren = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, powerPreference: "high-performance" });
 ren.setSize(innerWidth, innerHeight);
@@ -33,7 +33,7 @@ ren.setPixelRatio(Math.min(devicePixelRatio, 2));
 sc_el.add(new THREE.HemisphereLight(0xfff5d6, 0xd35400, 0.95));
 const dl = new THREE.DirectionalLight(0xffffff, 0.9);
 dl.position.set(25, 45, 20); sc_el.add(dl);
-const gr = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0xf6b93b }));
+const gr = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: 0xf6b93b }));
 gr.rotation.x = -Math.PI/2; sc_el.add(gr);
 
 let pCar = new THREE.Group(); sc_el.add(pCar);
@@ -120,13 +120,12 @@ const asphaltTex = makeAsphaltTexture();
 const coins = [], bots = [], smk = [], deb = [];
 const ROAD_W = 26;
 const LANES = [-8, 0, 8];
-const SEG_LEN = 6; // длиннее, чтобы перекрывать щели
-const SEG_STEP = 4; // шаг меньше длины = перекрытие
+const SEG_LEN = 8;   // длинный сегмент
+const SEG_STEP = 3;  // маленький шаг -> сильное перекрытие
 
 function seg(z) {
   const g = new THREE.Group();
   const x = rx(z), nx = rx(z - SEG_STEP);
-  // дорога длиннее шага -> перекрытие
   const rd = new THREE.Mesh(new THREE.BoxGeometry(ROAD_W, 0.12, SEG_LEN), new THREE.MeshLambertMaterial({ map: asphaltTex }));
   g.add(rd);
   [-4.3, 4.3].forEach(off => {
@@ -145,7 +144,8 @@ function seg(z) {
     const cn = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.18, 10), new THREE.MeshLambertMaterial({ color: 0xf1c40f }));
     cn.rotation.x = Math.PI/2; cn.position.set(x + lane + (Math.random()-0.5)*2, 0.75, z); sc_el.add(cn); coins.push(cn);
   }
-  if (Math.abs(z) % 42 === 0 && z < -20) {
+  // Боты чаще и ближе
+  if (Math.abs(z) % 21 === 0 && z < -10) {
     const rndCar = CARS.at(Math.floor(Math.random() * 6));
     const bm = buildCar3D(rndCar);
     const lane = LANES[Math.floor(Math.random() * LANES.length)];
@@ -268,7 +268,6 @@ function loop() {
 
   gr.position.z = pCar.position.z;
   const sx = shk > 0 ? (Math.random()-0.5)*0.8 : 0; if (shk > 0) shk -= 0.016;
-  // Камера адаптируется под ширину экрана
   const aspect = innerWidth / innerHeight;
   const camY = aspect < 1 ? 20 : 16;
   const camZ = aspect < 1 ? 18 : 14;
