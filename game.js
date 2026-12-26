@@ -38,7 +38,6 @@ gr.rotation.x = -Math.PI/2; sc_el.add(gr);
 
 let pCar = new THREE.Group(); sc_el.add(pCar);
 
-// === ТРАССЫ ===
 const TRACKS = [
   z => Math.sin(z * 0.04) * 14 + Math.cos(z * 0.018) * 7,
   z => Math.sin(z * 0.02) * 22,
@@ -48,11 +47,10 @@ const TRACKS = [
 const trackFn = TRACKS[Math.floor(Math.random() * TRACKS.length)];
 const rx = z => trackFn(z);
 
-// === БИОМЫ ===
 const BIOMES = [
-  { bg: 0xff9f7f, fog: 0xff9f7f, ground: 0xf6b93b }, // закат
-  { bg: 0x74b9ff, fog: 0x74b9ff, ground: 0x27ae60 }, // день
-  { bg: 0x0a0a1a, fog: 0x0a0a1a, ground: 0x1e272e }, // ночь
+  { bg: 0xff9f7f, fog: 0xff9f7f, ground: 0xf6b93b },
+  { bg: 0x74b9ff, fog: 0x74b9ff, ground: 0x27ae60 },
+  { bg: 0x0a0a1a, fog: 0x0a0a1a, ground: 0x1e272e },
 ];
 function biomeAt(z) {
   const i = ((Math.floor(Math.abs(z) / 500) % BIOMES.length) + BIOMES.length) % BIOMES.length;
@@ -209,7 +207,6 @@ function loop() {
     document.getElementById('sc').innerText = Math.floor(dist).toLocaleString('ru-RU') + " м";
     while (lz > pCar.position.z - 140) { lz -= SEG_LEN; seg(lz); }
 
-    // безопасная смена биома
     const bi = ((Math.floor(Math.abs(pCar.position.z) / 500) % BIOMES.length) + BIOMES.length) % BIOMES.length;
     if (bi !== lastBiome) {
       lastBiome = bi;
