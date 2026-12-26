@@ -122,7 +122,7 @@ const ROAD_W = 26;
 const LANES = [-8, 0, 8];
 const ROAD_STEP = 3;
 
-// одна полоса дороги между двумя z (соседними) — вершины общие, поэтому щелей нет
+// === СТРОИМ ВСЮ ДОРОГУ СРАЗУ НА 1000 МЕТРОВ ===
 function buildRoadStrip(zPrev, zCur) {
   const xPrev = rx(zPrev), xCur = rx(zCur);
   const halfW = ROAD_W / 2;
@@ -188,15 +188,11 @@ function addDecorAndSpawn(z) {
   }
 }
 
-let roadLoadedTo = 21;
-function addRoadChunk() {
-  const zPrev = roadLoadedTo;
-  const zCur = roadLoadedTo - ROAD_STEP;
-  buildRoadStrip(zPrev, zCur);
-  addDecorAndSpawn(zCur);
-  roadLoadedTo = zCur;
+// строим сразу 1000 метров дороги
+for (let z = 21; z > -1000; z -= ROAD_STEP) {
+  buildRoadStrip(z, z - ROAD_STEP);
+  addDecorAndSpawn(z - ROAD_STEP);
 }
-for (let i = 0; i < 55; i++) addRoadChunk(); // стартовая дорога до -144
 
 const pop = t => { document.getElementById('pop').innerText = t; setTimeout(() => document.getElementById('pop').innerText = "", 850); };
 window.addEventListener('touchstart', e => { if (e.target.id !== 'bash') st = e.touches.item(0).clientX < innerWidth/2 ? 1 : -1; });
@@ -250,7 +246,6 @@ function loop() {
     if (chg >= 100) bBtn.classList.add('on');
 
     document.getElementById('sc').innerText = Math.floor(dist).toLocaleString('ru-RU') + " м";
-    while (roadLoadedTo > pCar.position.z - 140) addRoadChunk();
 
     const bi = ((Math.floor(Math.abs(pCar.position.z) / 500) % BIOMES.length) + BIOMES.length) % BIOMES.length;
     if (bi !== lastBiome) {
@@ -282,6 +277,11 @@ function loop() {
       const maxStep = 0.08;
       b.m.position.x += Math.max(-maxStep, Math.min(maxStep, dx * 0.25));
       if (Math.abs(dx) < 0.3) b.lane = b.targetLane;
+
+      // Если бот уехал слишком далеко назад — удаляем (чтобы не висел)
+      if (b.m.position.z > pCar.position.z + 60) {
+        sc_el.remove(b.m); bots.splice(i, 1); continue;
+      }
 
       const d = pCar.position.distanceTo(b.m.position);
 
