@@ -10,7 +10,7 @@
 <canvas id="c"></canvas>
 <div id="hud">
   <div class="top">
-    <div><div class="lbl">DRIFT</div><div class="val" id="sc">0</div></div>
+    <div><div class="lbl">DRIFT & ШАШКИ</div><div class="val" id="sc">0</div></div>
     <div class="pill">💰 <span id="hm">0</span> ₽</div>
   </div>
   <div id="pop"></div>
@@ -20,28 +20,27 @@
   <div>
     <div class="top"><div class="ttl">БОЕВОЙ ДРИФТ РФ</div><div class="pill">💰 <span id="gm">0</span> ₽</div></div>
     <div class="atm">
-      <div><b>🏧 БАНКОМАТ (+1 500 ₽)</b><br><small>Ролик раз в 10 мин</small></div>
+      <div><b>🏧 БАНКОМАТ (+25 000 ₽)</b><br><small>Ролик раз в 10 мин</small></div>
       <button id="abtn">ЗАБРАТЬ</button>
     </div>
   </div>
   <div class="box">
     <div class="nav">
       <button id="pr">◀</button>
-      <div><b id="cn">ВАЗ-2107</b><br><small id="cd">Классика дрифта</small></div>
+      <div><b id="cn">ВАЗ-2107</b><br><small id="cd">Народный старт</small></div>
       <button id="nx">▶</button>
+    </div>
+    <div class="tune" id="tune-box">
+      <button id="t-eng">⚙️ Движок<br><span id="p-eng">3 000 ₽</span></button>
+      <button id="t-drf">🔥 Выворот<br><span id="p-drf">3 000 ₽</span></button>
+      <button id="t-bsh">🛡️ Таран<br><span id="p-bsh">3 000 ₽</span></button>
     </div>
     <button id="go" class="play">В БОЙ!</button>
   </div>
 </div>
 <script>
-  const s1 = document.createElement('script');
-  s1.src = 'https://unpkg.' + 'com/three@0.128.0/build/three.min.js';
-  s1.onload = () => {
-    const s2 = document.createElement('script');
-    s2.src = 'game.js';
-    document.body.appendChild(s2);
-  };
-  document.body.appendChild(s1);
+  const load = (src, cb) => { const s = document.createElement('script'); s.src = src; if (cb) s.onload = cb; document.body.appendChild(s); };
+  load('https://unpkg.' + 'com/three@0.128.0/build/three.min.js', () => load('cars.js', () => load('game.js')));
 </script>
 </body>
 </html>
