@@ -18,44 +18,181 @@ const abtn = document.getElementById('abtn');
 setInterval(() => {
   const d = sv.t - Date.now();
   abtn.disabled = d > 0;
-  abtn.innerText = d > 0 ? Math.ceil(d/60000) + " мин" : "+25 000 ₽";
+  abtn.innerText = d > 0 ? Math.ceil(d / 60000) + " мин" : "+25 000 ₽";
 }, 1000);
 abtn.onclick = () => { if (Date.now() >= sv.t) { sv.m += 25000; sv.t = Date.now() + 600000; save(); ui(); } };
 
 const sc_el = new THREE.Scene();
-sc_el.background = new THREE.Color(0xff9f7f);
-sc_el.fog = new THREE.Fog(0xff9f7f, 60, 150);
-const cam = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 300);
+const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 320);
 const ren = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, powerPreference: "high-performance" });
 ren.setSize(innerWidth, innerHeight);
 ren.setPixelRatio(Math.min(devicePixelRatio, 2));
 
-sc_el.add(new THREE.HemisphereLight(0xfff5d6, 0xd35400, 0.95));
-const dl = new THREE.DirectionalLight(0xffffff, 0.9);
-dl.position.set(25, 45, 20); sc_el.add(dl);
-const gr = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshLambertMaterial({ color: 0xf6b93b }));
-gr.rotation.x = -Math.PI/2; sc_el.add(gr);
+sc_el.add(new THREE.HemisphereLight(0xfff5d6, 0x443322, 0.95));
+const dl = new THREE.DirectionalLight(0xfff2dd, 0.95);
+dl.position.set(30, 55, 25); sc_el.add(dl);
 
-let pCar = new THREE.Group(); sc_el.add(pCar);
-
+// === ТРАССЫ ===
 const TRACKS = [
   z => Math.sin(z * 0.04) * 14 + Math.cos(z * 0.018) * 7,
   z => Math.sin(z * 0.02) * 22,
-  z => Math.sin(z * 0.06) * 10 + Math.sin(z * 0.015) * 15,
+  z => Math.sin(z * 0.055) * 10 + Math.sin(z * 0.015) * 15,
   z => Math.abs(Math.sin(z * 0.03)) * 18 - 9,
 ];
 const trackFn = TRACKS[Math.floor(Math.random() * TRACKS.length)];
 const rx = z => trackFn(z);
 
-const BIOMES = [
-  { bg: 0xff9f7f, fog: 0xff9f7f, ground: 0xf6b93b },
-  { bg: 0x74b9ff, fog: 0x74b9ff, ground: 0x27ae60 },
-  { bg: 0x0a0a1a, fog: 0x0a0a1a, ground: 0x1e272e },
-];
-function biomeAt(z) {
-  const i = ((Math.floor(Math.abs(z) / 500) % BIOMES.length) + BIOMES.length) % BIOMES.length;
-  return BIOMES[i];
+// === ТЕКСТУРЫ ===
+function makeAsphaltRoadTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+
+  // База асфальта
+  ctx.fillStyle = '#2a2e33';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Крупные пятна/заплатки
+  for (let i = 0; i < 45; i++) {
+    const x = Math.random() * 512, y = Math.random() * 512;
+    const r = 25 + Math.random() * 70;
+    const g = 35 + Math.random() * 25;
+    ctx.fillStyle = `rgba(${g},${g + 2},${g + 4},0.22)`;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Мелкое зерно
+  for (let i = 0; i < 28000; i++) {
+    const v = 55 + Math.random() * 75;
+    ctx.fillStyle = `rgba(${v},${v + 2},${v + 5},0.22)`;
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 1.5, 1.5);
+  }
+
+  // Потёртости от шин в центре каждой из 3 полос
+  [0.166, 0.5, 0.833].forEach(u => {
+    const cx = u * 512;
+    const grad = ctx.createLinearGradient(cx - 45, 0, cx + 45, 0);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.5, 'rgba(15,17,20,0.26)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(cx - 45, 0, 90, 512);
+  });
+
+  // Трещины
+  ctx.strokeStyle = 'rgba(12,14,16,0.45)';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 14; i++) {
+    let x = Math.random() * 512, y = Math.random() * 512;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    for (let s = 0; s < 6; s++) {
+      x += (Math.random() - 0.5) * 45;
+      y += (Math.random() - 0.5) * 45;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Боковые сплошные линии
+  ctx.fillStyle = 'rgba(235,235,225,0.78)';
+  ctx.fillRect(16, 0, 8, 512);
+  ctx.fillRect(488, 0, 8, 512);
+
+  // Пунктир между 3 полосами (2 линии), 2 цикла на тайл (12м = 2 цикла по 6м)
+  ctx.fillStyle = 'rgba(240,240,232,0.88)';
+  const dashLinesU = [512 / 3, 1024 / 3];
+  dashLinesU.forEach(lx => {
+    // 2 пунктира на 512px: [0..150] и [256..406]
+    ctx.fillRect(lx - 5, 0, 10, 150);
+    ctx.fillRect(lx - 5, 256, 10, 150);
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
 }
+
+function makeCurbTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 256;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#d63031' : '#f1f2f6';
+    ctx.fillRect(0, i * 64, 64, 64);
+  }
+  // лёгкий шум/грязь
+  for (let i = 0; i < 1200; i++) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`;
+    ctx.fillRect(Math.random() * 64, Math.random() * 256, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function makeGroundDetailTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#e9e9e9';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 16000; i++) {
+    const v = 150 + Math.floor(Math.random() * 95);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.5)`;
+    const x = Math.random() * 256, y = Math.random() * 256;
+    ctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 3);
+  }
+  for (let i = 0; i < 30; i++) {
+    const v = 120 + Math.floor(Math.random() * 60);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+    ctx.beginPath();
+    ctx.arc(Math.random() * 256, Math.random() * 256, 15 + Math.random() * 30, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(70, 70);
+  return tex;
+}
+
+function makeSkyTexture(topHex, horizonHex) {
+  const c = document.createElement('canvas');
+  c.width = 32; c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, topHex);
+  g.addColorStop(0.55, horizonHex);
+  g.addColorStop(1, horizonHex);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 256);
+  return new THREE.CanvasTexture(c);
+}
+
+const asphaltTex = makeAsphaltRoadTexture();
+const curbTex = makeCurbTexture();
+const groundTex = makeGroundDetailTexture();
+
+// === БИОМЫ ===
+const BIOMES = [
+  { top: '#2c3e66', horizon: '#ff9f7f', fog: 0xff9f7f, ground: 0xc89b3c, sky: makeSkyTexture('#2c3e66', '#ff9f7f') }, // закат
+  { top: '#3d8cd6', horizon: '#9ad4ff', fog: 0x9ad4ff, ground: 0x4f8544, sky: makeSkyTexture('#3d8cd6', '#bce3ff') }, // день
+  { top: '#060812', horizon: '#151d30', fog: 0x151d30, ground: 0x1a221e, sky: makeSkyTexture('#060812', '#151d30') }, // ночь
+];
+
+sc_el.background = BIOMES[0].sky;
+sc_el.fog = new THREE.Fog(BIOMES[0].fog, 65, 165);
+
+const gr = new THREE.Mesh(
+  new THREE.PlaneGeometry(800, 800),
+  new THREE.MeshLambertMaterial({ map: groundTex, color: BIOMES[0].ground })
+);
+gr.rotation.x = -Math.PI / 2;
+sc_el.add(gr);
+
+let pCar = new THREE.Group(); sc_el.add(pCar);
 
 function buyUp(type) {
   const u = getUp(idx), cost = upCost(u[type]);
@@ -73,9 +210,9 @@ function ui() {
   document.getElementById('cn').innerText = c.n;
   document.getElementById('cd').innerText = c.d;
   document.getElementById('tune-box').style.display = own ? "flex" : "none";
-  document.getElementById('p-eng').innerText = "Ур." + (u.e+1) + " • " + fmt(upCost(u.e));
-  document.getElementById('p-trbo').innerText = "Ур." + (u.t+1) + " • " + fmt(upCost(u.t));
-  document.getElementById('p-exh').innerText = "Ур." + (u.x+1) + " • " + fmt(upCost(u.x));
+  document.getElementById('p-eng').innerText = "Ур." + (u.e + 1) + " • " + fmt(upCost(u.e));
+  document.getElementById('p-trbo').innerText = "Ур." + (u.t + 1) + " • " + fmt(upCost(u.t));
+  document.getElementById('p-exh').innerText = "Ур." + (u.x + 1) + " • " + fmt(upCost(u.x));
 
   const btn = document.getElementById('go');
   if (own) { sv.s = c.id; save(); btn.className = "play"; btn.innerText = "В БОЙ!"; }
@@ -99,49 +236,82 @@ document.getElementById('go').onclick = () => {
   pCar.rotation.y = 0;
 };
 
-function makeAsphaltTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#2d3436';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 4000; i++) {
-    const g = 100 + Math.random() * 80;
-    ctx.fillStyle = `rgba(${g},${g},${g},0.15)`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 4);
-  return tex;
-}
-const asphaltTex = makeAsphaltTexture();
-
 const coins = [], bots = [], smk = [], deb = [];
 const ROAD_W = 26;
+const HALF_W = ROAD_W / 2;
 const LANES = [-8, 0, 8];
-const ROAD_STEP = 3;
+const STEP = 1.5;      // мелкий шаг для идеально гладких поворотов
+const CHUNK_LEN = 60;  // длина одного меша дороги
 
-function buildRoadStrip(zPrev, zCur) {
-  const xPrev = rx(zPrev), xCur = rx(zCur);
-  const halfW = ROAD_W / 2;
-  const geo = new THREE.BufferGeometry();
-  const positions = [
-    xPrev - halfW, 0, zPrev,
-    xPrev + halfW, 0, zPrev,
-    xCur - halfW, 0, zCur,
-    xCur + halfW, 0, zCur,
-  ];
-  const uvs = [0, 0, 1, 0, 0, 1, 1, 1];
-  const indices = [0, 2, 1, 1, 2, 3];
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ map: asphaltTex, side: THREE.DoubleSide });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.y = 0.02;
-  sc_el.add(mesh);
+// === ГЛАДКАЯ ЛЕНТА ДОРОГИ + БОРДЮРОВ ===
+function buildRoadChunk(zStart, zEnd) {
+  const pts = [];
+  for (let z = zStart; z >= zEnd; z -= STEP) pts.push(z);
+
+  // 1) Полотно дороги (разметка внутри текстуры)
+  const rPos = [], rUv = [], rIdx = [];
+  for (let i = 0; i < pts.length; i++) {
+    const z = pts[i];
+    const x = rx(z);
+    const v = -z / 12; // 12 метров на 1 повтор текстуры (2 цикла пунктира)
+    rPos.push(x - HALF_W, 0, z);
+    rPos.push(x + HALF_W, 0, z);
+    rUv.push(0, v);
+    rUv.push(1, v);
+    if (i < pts.length - 1) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      rIdx.push(a, c, b, b, c, d);
+    }
+  }
+  const rGeo = new THREE.BufferGeometry();
+  rGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+  rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rUv, 2));
+  rGeo.setIndex(rIdx);
+  rGeo.computeVertexNormals();
+  const rMesh = new THREE.Mesh(rGeo, new THREE.MeshLambertMaterial({ map: asphaltTex, side: THREE.DoubleSide }));
+  rMesh.position.y = 0.02;
+  sc_el.add(rMesh);
+
+  // 2) Бордюры (непрерывные ленты слева и справа)
+  const curbW = 0.55;
+  [-1, 1].forEach(side => {
+    const cPos = [], cUv = [], cIdx = [];
+    for (let i = 0; i < pts.length; i++) {
+      const z = pts[i];
+      const x = rx(z);
+      const v = -z / 4; // красный/белый блок ~1м
+      const innerX = x + side * (HALF_W - 0.05);
+      const outerX = x + side * (HALF_W + curbW);
+      cPos.push(innerX, 0.065, z);
+      cPos.push(outerX, 0.065, z);
+      cUv.push(0, v);
+      cUv.push(1, v);
+      if (i < pts.length - 1) {
+        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+        cIdx.push(a, c, b, b, c, d);
+      }
+    }
+    const cGeo = new THREE.BufferGeometry();
+    cGeo.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3));
+    cGeo.setAttribute('uv', new THREE.Float32BufferAttribute(cUv, 2));
+    cGeo.setIndex(cIdx);
+    cGeo.computeVertexNormals();
+    const cMesh = new THREE.Mesh(cGeo, new THREE.MeshLambertMaterial({ map: curbTex, side: THREE.DoubleSide }));
+    sc_el.add(cMesh);
+  });
+}
+
+function spawnCoinAt(z) {
+  const x = rx(z);
+  const lane = LANES[Math.floor(Math.random() * LANES.length)];
+  const cn = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.48, 0.48, 0.16, 12),
+    new THREE.MeshPhongMaterial({ color: 0xf1c40f, shininess: 90, specular: 0xfff5b0 })
+  );
+  cn.rotation.x = Math.PI / 2;
+  cn.position.set(x + lane + (Math.random() - 0.5) * 1.8, 0.72, z);
+  sc_el.add(cn);
+  coins.push(cn);
 }
 
 function spawnBotAt(z) {
@@ -150,10 +320,13 @@ function spawnBotAt(z) {
   const bm = buildCar3D(rndCar);
   const lane = LANES[Math.floor(Math.random() * LANES.length)];
   bm.position.set(x + lane, 0, z);
+  bm.rotation.y = Math.atan2(rx(z - 2) - x, -2);
   sc_el.add(bm);
+  const baseSp = 0.34 + Math.random() * 0.13;
   bots.push({
     m: bm,
-    sp: 0.35 + Math.random() * 0.12,
+    baseSp: baseSp,
+    sp: baseSp,
     lane: lane,
     targetLane: lane,
     changeTimer: 2 + Math.random() * 6,
@@ -161,50 +334,34 @@ function spawnBotAt(z) {
   });
 }
 
-function spawnCoinAt(z) {
-  const x = rx(z);
-  const lane = LANES[Math.floor(Math.random() * LANES.length)];
-  const cn = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.18, 10), new THREE.MeshLambertMaterial({ color: 0xf1c40f }));
-  cn.rotation.x = Math.PI / 2;
-  cn.position.set(x + lane + (Math.random() - 0.5) * 2, 0.75, z);
-  sc_el.add(cn);
-  coins.push(cn);
-}
+let roadEndZ = 27;
+let distSinceCoin = 0;
+let distSinceBot = 0;
 
-function addDecor(z) {
-  const x = rx(z), nx = rx(z - ROAD_STEP);
-  const angY = Math.atan2(nx - x, -ROAD_STEP);
-  const cCol = Math.abs(z) % 6 === 0 ? 0xe74c3c : 0xffffff;
-
-  [-ROAD_W / 2 + 0.6, ROAD_W / 2 - 0.6].forEach(bx => {
-    const bd = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, ROAD_STEP + 0.3), new THREE.MeshLambertMaterial({ color: cCol }));
-    bd.position.set(x + bx, 0.08, z);
-    bd.rotation.y = angY;
-    sc_el.add(bd);
-  });
-
-  [-4.3, 4.3].forEach(off => {
-    const ln = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 1.8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    ln.position.set(x + off, 0.14, z);
-    ln.rotation.y = angY;
-    sc_el.add(ln);
-  });
-}
-
-let roadEndZ = 21;
 function extendRoadTo(targetZ) {
   while (roadEndZ > targetZ) {
-    const zPrev = roadEndZ;
-    const zCur = roadEndZ - ROAD_STEP;
-    buildRoadStrip(zPrev, zCur);
-    addDecor(zCur);
-    if (Math.abs(zCur) % 15 === 0) spawnCoinAt(zCur);
-    if (Math.abs(zCur) % 24 === 0 && zCur < -15) spawnBotAt(zCur);
-    roadEndZ = zCur;
+    const chunkStart = roadEndZ;
+    const chunkEnd = roadEndZ - CHUNK_LEN;
+    buildRoadChunk(chunkStart, chunkEnd);
+
+    // Спавн монет и ботов вдоль чанка
+    for (let z = chunkStart; z > chunkEnd; z -= STEP) {
+      distSinceCoin += STEP;
+      distSinceBot += STEP;
+      if (distSinceCoin >= 14) {
+        distSinceCoin = 0;
+        spawnCoinAt(z);
+      }
+      if (distSinceBot >= 24 && z < -18) {
+        distSinceBot = 0;
+        spawnBotAt(z);
+      }
+    }
+    roadEndZ = chunkEnd;
   }
 }
 
-extendRoadTo(-220);
+extendRoadTo(-240);
 
 const pop = t => { document.getElementById('pop').innerText = t; setTimeout(() => document.getElementById('pop').innerText = "", 850); };
 window.addEventListener('touchstart', e => { if (e.target.id !== 'bash') st = e.touches.item(0).clientX < innerWidth / 2 ? 1 : -1; });
@@ -222,7 +379,7 @@ function showResult(bonus) {
   if (dist > sv.best) { sv.best = Math.floor(dist); save(); }
   const res = document.createElement('div');
   res.id = 'result';
-  res.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:100;color:#fff;font-family:sans-serif;padding:20px;text-align:center;';
+  res.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.82);display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:100;color:#fff;font-family:sans-serif;padding:20px;text-align:center;';
   res.innerHTML = `
     <h2 style="color:#fdcb6e;margin-bottom:10px;">ЗАЕЗД ОКОНЧЕН</h2>
     <p style="font-size:18px;margin:4px;">Дистанция: <b>${Math.floor(dist)} м</b></p>
@@ -258,13 +415,13 @@ function loop() {
     if (chg >= 100) bBtn.classList.add('on');
 
     document.getElementById('sc').innerText = Math.floor(dist).toLocaleString('ru-RU') + " м";
-    extendRoadTo(pCar.position.z - 220);
+    extendRoadTo(pCar.position.z - 240);
 
     const bi = ((Math.floor(Math.abs(pCar.position.z) / 500) % BIOMES.length) + BIOMES.length) % BIOMES.length;
     if (bi !== lastBiome) {
       lastBiome = bi;
       const b = BIOMES[bi] || BIOMES[0];
-      sc_el.background.setHex(b.bg);
+      sc_el.background = b.sky;
       sc_el.fog.color.setHex(b.fog);
       gr.material.color.setHex(b.ground);
     }
@@ -272,22 +429,21 @@ function loop() {
     for (let i = bots.length - 1; i >= 0; i--) {
       const b = bots.at(i);
 
-      // Проверка: если впереди в целевой полосе кто-то есть, тормозим или меняем полосу
+      // Проверка впереди идущего в своей полосе
       let aheadBlocked = false;
       for (const other of bots) {
         if (other === b) continue;
-        const dz = b.m.position.z - other.m.position.z; // впереди тот, у кого z меньше
-        if (dz > 0.5 && dz < 8 && Math.abs(other.m.position.x - (rx(b.m.position.z) + b.targetLane)) < 2.6) {
-          aheadBlocked = true;
-          break;
+        const dz = b.m.position.z - other.m.position.z;
+        if (dz > 0.5 && dz < 9 && Math.abs(other.m.position.x - (rx(b.m.position.z) + b.targetLane)) < 2.8) {
+          aheadBlocked = true; break;
         }
       }
-      if (aheadBlocked && b.changeTimer > 0.5) b.changeTimer = 0.1;
+      if (aheadBlocked && b.changeTimer > 0.4) b.changeTimer = 0.05;
 
-      b.sp = aheadBlocked ? 0.12 : (0.35 + (b.baseSp || 0.08));
-
+      b.sp += ((aheadBlocked ? b.baseSp * 0.45 : b.baseSp) - b.sp) * 0.08;
       b.m.position.z -= b.sp;
 
+      // Выбор новой полосы раз в несколько секунд
       b.changeTimer -= 0.016;
       if (b.changeTimer <= 0) {
         b.changeTimer = 3 + Math.random() * 6;
@@ -295,28 +451,32 @@ function loop() {
         let blocked = false;
         for (const other of bots) {
           if (other === b) continue;
-          if (Math.abs(other.m.position.z - b.m.position.z) < 7 && Math.abs(other.m.position.x - (rx(other.m.position.z) + newLane)) < 2.8) {
+          if (Math.abs(other.m.position.z - b.m.position.z) < 8 &&
+              Math.abs(other.m.position.x - (rx(other.m.position.z) + newLane)) < 3.0) {
             blocked = true; break;
           }
         }
         if (!blocked) b.targetLane = newLane;
       }
 
-      // Плавное и точное движение по полосе (без жёсткого лимита 0.08)
-      const targetX = rx(b.m.position.z) + b.targetLane;
-      b.m.position.x += (targetX - b.m.position.x) * 0.25;
+      // Естественное подруливание: ограничиваем боковую скорость относительно движения
+      const desiredX = rx(b.m.position.z) + b.targetLane;
+      const dx = desiredX - b.m.position.x;
+      const maxLat = b.sp * 0.28; // угол не больше ~16 градусов
+      const vx = Math.max(-maxLat, Math.min(maxLat, dx * 0.12));
 
-      // Поворачиваем машину по направлению трассы
-      const nextX = rx(b.m.position.z - 2);
-      b.m.rotation.y = Math.atan2(nextX - rx(b.m.position.z), -2);
+      b.m.position.x += vx;
+      // Нос машины смотрит строго по фактическому вектору движения (без краб-дрифта)
+      b.m.rotation.y = Math.atan2(-vx, b.sp);
+      if (Math.abs(dx) < 0.35) b.lane = b.targetLane;
 
-      // Если бот уехал далеко назад — переносим его вперёд (бесконечный трафик)
+      // Перенос отставших ботов вперёд (бесконечный трафик)
       if (b.m.position.z > pCar.position.z + 55) {
-        const newZ = pCar.position.z - 70 - Math.random() * 60;
+        const newZ = pCar.position.z - 75 - Math.random() * 70;
         const lane = LANES[Math.floor(Math.random() * LANES.length)];
         b.m.position.set(rx(newZ) + lane, 0, newZ);
-        b.lane = lane;
-        b.targetLane = lane;
+        b.lane = lane; b.targetLane = lane;
+        b.sp = b.baseSp;
         b.near = false;
         continue;
       }
