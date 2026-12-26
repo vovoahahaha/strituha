@@ -1,5 +1,5 @@
-let sv = JSON.parse(localStorage.getItem('drf_pro1')) || { m: 0, u: Array.of(0), s: 0, t: 0, up: {} };
-const save = () => localStorage.setItem('drf_pro1', JSON.stringify(sv));
+let sv = JSON.parse(localStorage.getItem('strituha_v1')) || { m: 0, u: [0], s: 0, t: 0, up: {} };
+const save = () => localStorage.setItem('strituha_v1', JSON.stringify(sv));
 const getUp = id => { if (!sv.up[id]) sv.up[id] = { e: 0, d: 0, b: 0 }; return sv.up[id]; };
 const upCost = lvl => Math.floor(3000 * Math.pow(1.6, lvl));
 const fmt = n => n.toLocaleString('ru-RU') + " ₽";
@@ -10,7 +10,7 @@ const abtn = document.getElementById('abtn');
 setInterval(() => {
   const d = sv.t - Date.now();
   abtn.disabled = d > 0;
-  abtn.innerText = d > 0 ? Math.ceil(d/60000) + " мин" : "📺 +25 000 ₽";
+  abtn.innerText = d > 0 ? Math.ceil(d/60000) + " мин" : "+25 000 ₽";
 }, 1000);
 abtn.onclick = () => { if (Date.now() >= sv.t) { sv.m += 25000; sv.t = Date.now() + 600000; save(); ui(); } };
 
@@ -70,17 +70,35 @@ document.getElementById('go').onclick = () => {
   play = true;
 };
 
-const coins = Array.of(), bots = Array.of(), smk = Array.of(), deb = Array.of();
+function makeAsphaltTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#2d3436';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4000; i++) {
+    const g = 100 + Math.random() * 80;
+    ctx.fillStyle = `rgba(${g},${g},${g},0.15)`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  return tex;
+}
+const asphaltTex = makeAsphaltTexture();
+
+const coins = [], bots = [], smk = [], deb = [];
 const rx = z => Math.sin(z * 0.04) * 14 + Math.cos(z * 0.018) * 7;
 
 function seg(z) {
   const g = new THREE.Group();
   const x = rx(z), nx = rx(z - 3);
-  const rd = new THREE.Mesh(new THREE.BoxGeometry(14, 0.12, 3.8), new THREE.MeshLambertMaterial({ color: 0x34495e }));
+  const rd = new THREE.Mesh(new THREE.BoxGeometry(14, 0.12, 3.8), new THREE.MeshLambertMaterial({ map: asphaltTex }));
   g.add(rd);
   g.add(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 1.8), new THREE.MeshBasicMaterial({ color: 0xffffff })));
   const cCol = Math.abs(z) % 6 === 0 ? 0xe74c3c : 0xffffff;
-  Array.of(-7.1, 7.1).forEach(bx => {
+  [-7.1, 7.1].forEach(bx => {
     const bd = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 3.8), new THREE.MeshLambertMaterial({ color: cCol }));
     bd.position.set(bx, 0.08, 0); g.add(bd);
   });
@@ -105,7 +123,7 @@ window.addEventListener('touchend', () => st = 0);
 window.addEventListener('mousedown', e => { if (e.target.id !== 'bash') st = e.clientX < innerWidth/2 ? 1 : -1; });
 window.addEventListener('mouseup', () => st = 0);
 const bBtn = document.getElementById('bash');
-bBtn.onclick = () => { if (chg >= 100) { chg = 0; bsh = 30; bBtn.classList.remove('on'); pop("⚡ ТАРАН-РЫВОК!"); } };
+bBtn.onclick = () => { if (chg >= 100) { chg = 0; bsh = 30; bBtn.classList.remove('on'); pop("ТАРАН-РЫВОК!"); } };
 ui();
 
 function loop() {
@@ -143,12 +161,12 @@ function loop() {
         sc_el.remove(b.m); bots.splice(i, 1);
         const rw = Math.floor((1500 + u.b * 450) * cs.ml);
         sv.m += rw; save(); document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
-        pop("💥 TAKEDOWN! +" + fmt(rw));
+        pop("TAKEDOWN! +" + fmt(rw));
       } else if (!b.near && dist < 4.2 && b.m.position.z > pCar.position.z) {
         b.near = true;
         const shRw = Math.floor(600 * cs.ml);
         sv.m += shRw; save(); document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
-        pop("🔥 ШАШКИ! +" + fmt(shRw));
+        pop("ШАШКИ! +" + fmt(shRw));
       }
     }
 
