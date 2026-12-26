@@ -12,80 +12,136 @@ const CARS = Array.of(
   { id: 10, n: "Mercedes G 63 Гелик", p: 28500000, c: 0x111111, r: 0x111111, sp: 1.28, ml: 4.0, type: "gelik", d: "Король дорог • Сносит всех • x4.0" }
 );
 
+// Общая текстура мягкой тени под машиной
+let _blobShadowTex = null;
+function getBlobShadowTex() {
+  if (_blobShadowTex) return _blobShadowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+  g.addColorStop(0, 'rgba(0,0,0,0.65)');
+  g.addColorStop(0.55, 'rgba(0,0,0,0.35)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  _blobShadowTex = new THREE.CanvasTexture(c);
+  return _blobShadowTex;
+}
+
 function buildCar3D(car) {
   const g = new THREE.Group();
-  const bodyMat = new THREE.MeshLambertMaterial({ color: car.c });
-  const roofMat = new THREE.MeshLambertMaterial({ color: car.r });
-  const darkMat = new THREE.MeshLambertMaterial({ color: 0x1e272e });
-  const chromeMat = new THREE.MeshLambertMaterial({ color: 0xdfe6e9 });
-  const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff200 });
-  const redMat = new THREE.MeshBasicMaterial({ color: 0xff3f34 });
+
+  const bodyMat = new THREE.MeshPhongMaterial({
+    color: car.c,
+    shininess: 65,
+    specular: 0x555555
+  });
+  const roofMat = new THREE.MeshPhongMaterial({
+    color: car.r,
+    shininess: 55,
+    specular: 0x444444
+  });
+  const glassMat = new THREE.MeshPhongMaterial({
+    color: 0x16222e,
+    shininess: 130,
+    specular: 0x88bbee
+  });
+  const darkMat = new THREE.MeshLambertMaterial({ color: 0x181a1c });
+  const chromeMat = new THREE.MeshPhongMaterial({ color: 0xd6dde2, shininess: 100, specular: 0xffffff });
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+  const redMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
 
   const isTall = car.type === "van" || car.type === "gazel" || car.type === "gelik" || car.type === "niva";
-  const bodyH = isTall ? 0.8 : 0.62;
+  const bodyH = isTall ? 0.78 : 0.60;
   const bodyL = car.type === "gazel" ? 4.0 : 3.5;
 
+  // Тень под машиной
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.5, bodyL + 1.1),
+    new THREE.MeshBasicMaterial({ map: getBlobShadowTex(), transparent: true, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.035;
+  g.add(shadow);
+
+  // Основной кузов
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.75, bodyH, bodyL), bodyMat);
-  chassis.position.y = isTall ? 0.65 : 0.52;
+  chassis.position.y = isTall ? 0.64 : 0.51;
   g.add(chassis);
 
-  const cabH = (car.type === "van" || car.type === "gazel") ? 0.95 : (car.type === "gelik" ? 0.75 : 0.52);
-  const cabL = (car.type === "van" || car.type === "gazel") ? 2.7 : (car.type === "gelik" ? 2.4 : 1.7);
-  const cabZ = (car.type === "van" || car.type === "gazel") ? -0.35 : -0.15;
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.5, cabH, cabL), roofMat);
-  cabin.position.set(0, chassis.position.y + bodyH/2 + cabH/2 - 0.05, cabZ);
+  // Нижний тёмный бампер/юбка
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.18, bodyL + 0.06), darkMat);
+  skirt.position.y = chassis.position.y - bodyH / 2 + 0.06;
+  g.add(skirt);
+
+  // Кабина / крыша
+  const cabH = (car.type === "van" || car.type === "gazel") ? 0.92 : (car.type === "gelik" ? 0.74 : 0.50);
+  const cabL = (car.type === "van" || car.type === "gazel") ? 2.65 : (car.type === "gelik" ? 2.35 : 1.68);
+  const cabZ = (car.type === "van" || car.type === "gazel") ? -0.32 : -0.14;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.48, cabH, cabL), roofMat);
+  cabin.position.set(0, chassis.position.y + bodyH / 2 + cabH / 2 - 0.04, cabZ);
   g.add(cabin);
 
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.53, cabH * 0.65, cabL * 0.88), darkMat);
+  // Стёкла (чуть выступают из кабины)
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.51, cabH * 0.62, cabL * 0.86), glassMat);
   glass.position.copy(cabin.position);
+  glass.position.z -= 0.02;
   g.add(glass);
 
-  // Узнаваемые детали кузова
+  // Узнаваемые детали
   if (car.type === "vaz") {
-    const grill = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.25, 0.08), chromeMat);
-    grill.position.set(0, 0.55, -1.76); g.add(grill);
+    const grill = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, 0.08), chromeMat);
+    grill.position.set(0, 0.55, -bodyL / 2 - 0.03); g.add(grill);
   }
   if (car.type === "bmw") {
-    Array.of(-0.22, 0.22).forEach(nx => {
-      const noz = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.08), darkMat);
-      noz.position.set(nx, 0.55, -1.76); g.add(noz);
+    [-0.22, 0.22].forEach(nx => {
+      const noz = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.08), darkMat);
+      noz.position.set(nx, 0.55, -bodyL / 2 - 0.03); g.add(noz);
     });
-    const sp = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.08, 0.25), darkMat);
-    sp.position.set(0, 0.92, 1.6); g.add(sp);
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.07, 0.24), darkMat);
+    sp.position.set(0, 0.90, 1.58); g.add(sp);
   }
   if (car.type === "dodge") {
-    const blower = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.32, 0.65), chromeMat);
-    blower.position.set(0, 0.95, -0.95); g.add(blower);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.2, 0.08), redMat);
-    tail.position.set(0, 0.58, 1.76); g.add(tail);
+    const blower = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.30, 0.62), chromeMat);
+    blower.position.set(0, 0.94, -0.92); g.add(blower);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.18, 0.08), redMat);
+    tail.position.set(0, 0.58, bodyL / 2 + 0.02); g.add(tail);
   }
   if (car.type === "porsche") {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 0.35), darkMat);
-    wing.position.set(0, 1.15, 1.55); g.add(wing);
-    Array.of(-0.65, 0.65).forEach(wx => {
-      const st = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.2), darkMat);
-      st.position.set(wx, 0.98, 1.55); g.add(st);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.09, 0.34), darkMat);
+    wing.position.set(0, 1.12, 1.52); g.add(wing);
+    [-0.64, 0.64].forEach(wx => {
+      const st = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.18), darkMat);
+      st.position.set(wx, 0.96, 1.52); g.add(st);
     });
   }
   if (car.type === "niva" || car.type === "gelik") {
-    const keng = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 0.15), chromeMat);
-    keng.position.set(0, 0.6, -1.82); g.add(keng);
-    const zap = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.2, 10), darkMat);
-    zap.rotation.x = Math.PI/2; zap.position.set(0, 0.85, 1.82); g.add(zap);
+    const keng = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.36, 0.14), chromeMat);
+    keng.position.set(0, 0.58, -bodyL / 2 - 0.08); g.add(keng);
+    const zap = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.20, 10), darkMat);
+    zap.rotation.x = Math.PI / 2; zap.position.set(0, 0.83, bodyL / 2 + 0.08); g.add(zap);
   }
 
-  // Фары
-  Array.of(-0.6, 0.6).forEach(fx => {
-    const fl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), lightMat);
-    fl.position.set(fx, 0.58, -bodyL/2 - 0.02); g.add(fl);
+  // Фары и задние фонари
+  [-0.58, 0.58].forEach(fx => {
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.16, 0.06), lightMat);
+    fl.position.set(fx, 0.56, -bodyL / 2 - 0.03); g.add(fl);
+
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.06), redMat);
+    tl.position.set(fx, 0.56, bodyL / 2 + 0.03); g.add(tl);
   });
 
-  // Колеса
-  const wR = isTall ? 0.42 : 0.32;
-  const wGeo = new THREE.CylinderGeometry(wR, wR, 0.35, 10);
-  Array.of(-0.92, 0.92).forEach(wx => Array.of(-1.1, 1.1).forEach(wz => {
-    const w = new THREE.Mesh(wGeo, darkMat);
-    w.rotation.z = Math.PI/2; w.position.set(wx, wR, wz); g.add(w);
+  // Колёса с дисками
+  const wR = isTall ? 0.40 : 0.31;
+  const tireGeo = new THREE.CylinderGeometry(wR, wR, 0.34, 12);
+  const rimGeo = new THREE.CylinderGeometry(wR * 0.55, wR * 0.55, 0.36, 8);
+  [-0.92, 0.92].forEach(wx => [-1.08, 1.08].forEach(wz => {
+    const w = new THREE.Mesh(tireGeo, darkMat);
+    w.rotation.z = Math.PI / 2; w.position.set(wx, wR, wz); g.add(w);
+    const rim = new THREE.Mesh(rimGeo, chromeMat);
+    rim.rotation.z = Math.PI / 2; rim.position.set(wx, wR, wz); g.add(rim);
   }));
+
   return g;
 }
