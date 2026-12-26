@@ -1,10 +1,11 @@
-let sv = JSON.parse(localStorage.getItem('strituha_v1')) || { m: 0, u: [0], s: 0, t: 0, up: {} };
+let sv = JSON.parse(localStorage.getItem('strituha_v1')) || { m: 0, u: [0], s: 0, t: 0, up: {}, best: 0 };
 const save = () => localStorage.setItem('strituha_v1', JSON.stringify(sv));
-const getUp = id => { if (!sv.up[id]) sv.up[id] = { e: 0, d: 0, b: 0 }; return sv.up[id]; };
+const getUp = id => { if (!sv.up[id]) sv.up[id] = { e: 0, t: 0, x: 0 }; return sv.up[id]; };
 const upCost = lvl => Math.floor(3000 * Math.pow(1.6, lvl));
 const fmt = n => n.toLocaleString('ru-RU') + " ₽";
 
-let idx = sv.s, play = false, st = 0, ang = 0, drf = 0, sc = 0, chg = 0, bsh = 0, shk = 0, lz = 21;
+let idx = sv.s, play = false, st = 0, ang = 0, sc = 0, chg = 0, bsh = 0, shk = 0, lz = 21;
+let dist = 0, gameOver = false;
 
 const abtn = document.getElementById('abtn');
 setInterval(() => {
@@ -30,14 +31,32 @@ gr.rotation.x = -Math.PI/2; sc_el.add(gr);
 
 let pCar = new THREE.Group(); sc_el.add(pCar);
 
+// === ТРАССЫ (4 варианта изгиба) ===
+const TRACKS = [
+  z => Math.sin(z * 0.04) * 14 + Math.cos(z * 0.018) * 7,
+  z => Math.sin(z * 0.02) * 22,
+  z => Math.sin(z * 0.06) * 10 + Math.sin(z * 0.015) * 15,
+  z => Math.abs(Math.sin(z * 0.03)) * 18 - 9,
+];
+const trackFn = TRACKS[Math.floor(Math.random() * TRACKS.length)];
+const rx = z => trackFn(z);
+
+// === БИОМЫ ===
+const BIOMES = [
+  { bg: 0xff9f7f, fog: 0xff9f7f, ground: 0xf6b93b },
+  { bg: 0x74b9ff, fog: 0x74b9ff, ground: 0x27ae60 },
+  { bg: 0x0a0a1a, fog: 0x0a0a1a, ground: 0x1e272e },
+];
+function biomeAt(z) { return BIOMES[Math.floor(Math.abs(z) / 500) % BIOMES.length]; }
+
 function buyUp(type) {
   const u = getUp(idx), cost = upCost(u[type]);
   if (sv.m >= cost) { sv.m -= cost; u[type]++; save(); ui(); }
   else alert("Не хватает бабок! Гони в заезд или жми Банкомат!");
 }
 document.getElementById('t-eng').onclick = () => buyUp('e');
-document.getElementById('t-drf').onclick = () => buyUp('d');
-document.getElementById('t-bsh').onclick = () => buyUp('b');
+document.getElementById('t-trbo').onclick = () => buyUp('t');
+document.getElementById('t-exh').onclick = () => buyUp('x');
 
 function ui() {
   document.getElementById('gm').innerText = sv.m.toLocaleString('ru-RU');
@@ -47,8 +66,8 @@ function ui() {
   document.getElementById('cd').innerText = c.d;
   document.getElementById('tune-box').style.display = own ? "flex" : "none";
   document.getElementById('p-eng').innerText = "Ур." + (u.e+1) + " • " + fmt(upCost(u.e));
-  document.getElementById('p-drf').innerText = "Ур." + (u.d+1) + " • " + fmt(upCost(u.d));
-  document.getElementById('p-bsh').innerText = "Ур." + (u.b+1) + " • " + fmt(upCost(u.b));
+  document.getElementById('p-trbo').innerText = "Ур." + (u.t+1) + " • " + fmt(upCost(u.t));
+  document.getElementById('p-exh').innerText = "Ур." + (u.x+1) + " • " + fmt(upCost(u.x));
 
   const btn = document.getElementById('go');
   if (own) { sv.s = c.id; save(); btn.className = "play"; btn.innerText = "В БОЙ!"; }
@@ -67,7 +86,7 @@ document.getElementById('go').onclick = () => {
   }
   document.getElementById('gar').style.display = 'none';
   document.getElementById('hud').style.display = 'block';
-  play = true;
+  play = true; gameOver = false; dist = 0;
 };
 
 function makeAsphaltTexture() {
@@ -89,30 +108,37 @@ function makeAsphaltTexture() {
 const asphaltTex = makeAsphaltTexture();
 
 const coins = [], bots = [], smk = [], deb = [];
-const rx = z => Math.sin(z * 0.04) * 14 + Math.cos(z * 0.018) * 7;
+const ROAD_W = 26;
+const LANES = [-8, 0, 8];
 
 function seg(z) {
   const g = new THREE.Group();
   const x = rx(z), nx = rx(z - 3);
-  const rd = new THREE.Mesh(new THREE.BoxGeometry(14, 0.12, 3.8), new THREE.MeshLambertMaterial({ map: asphaltTex }));
+  const rd = new THREE.Mesh(new THREE.BoxGeometry(ROAD_W, 0.12, 3.8), new THREE.MeshLambertMaterial({ map: asphaltTex }));
   g.add(rd);
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 1.8), new THREE.MeshBasicMaterial({ color: 0xffffff })));
+  // две пунктирные линии (разделители трёх полос)
+  [-4.3, 4.3].forEach(off => {
+    const ln = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 1.8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    ln.position.x = off; g.add(ln);
+  });
   const cCol = Math.abs(z) % 6 === 0 ? 0xe74c3c : 0xffffff;
-  [-7.1, 7.1].forEach(bx => {
+  [-ROAD_W/2 + 0.6, ROAD_W/2 - 0.6].forEach(bx => {
     const bd = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 3.8), new THREE.MeshLambertMaterial({ color: cCol }));
     bd.position.set(bx, 0.08, 0); g.add(bd);
   });
   g.position.set(x, 0.02, z); g.rotation.y = Math.atan2(nx - x, -3); sc_el.add(g);
 
   if (Math.abs(z) % 15 === 0) {
+    const lane = LANES[Math.floor(Math.random() * LANES.length)];
     const cn = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.18, 10), new THREE.MeshLambertMaterial({ color: 0xf1c40f }));
-    cn.rotation.x = Math.PI/2; cn.position.set(x + (Math.random()-0.5)*8, 0.75, z); sc_el.add(cn); coins.push(cn);
+    cn.rotation.x = Math.PI/2; cn.position.set(x + lane + (Math.random()-0.5)*2, 0.75, z); sc_el.add(cn); coins.push(cn);
   }
   if (Math.abs(z) % 42 === 0 && z < -20) {
     const rndCar = CARS.at(Math.floor(Math.random() * 6));
     const bm = buildCar3D(rndCar);
-    bm.position.set(x + (Math.random()-0.5)*6, 0, z); sc_el.add(bm);
-    bots.push({ m: bm, sp: 0.45 + Math.random()*0.15, off: (Math.random()-0.5)*6, near: false });
+    const lane = LANES[Math.floor(Math.random() * LANES.length)];
+    bm.position.set(x + lane, 0, z); sc_el.add(bm);
+    bots.push({ m: bm, sp: 0.35 + Math.random()*0.15, off: lane, near: false });
   }
 }
 for (let z = 21; z > -140; z -= 3) { seg(z); lz = z; }
@@ -123,50 +149,93 @@ window.addEventListener('touchend', () => st = 0);
 window.addEventListener('mousedown', e => { if (e.target.id !== 'bash') st = e.clientX < innerWidth/2 ? 1 : -1; });
 window.addEventListener('mouseup', () => st = 0);
 const bBtn = document.getElementById('bash');
-bBtn.onclick = () => { if (chg >= 100) { chg = 0; bsh = 30; bBtn.classList.remove('on'); pop("ТАРАН-РЫВОК!"); } };
+bBtn.onclick = () => { if (chg >= 100) { chg = 0; bsh = 30; bBtn.classList.remove('on'); pop("ТУРБО-РЫВОК!"); } };
 ui();
+
+let lastBiome = -1;
+
+function showResult(bonus) {
+  gameOver = true; play = false;
+  if (dist > sv.best) { sv.best = Math.floor(dist); save(); }
+  // Заглушка вместо alert — потом заменим на модалку с рекламой
+  const res = document.createElement('div');
+  res.id = 'result';
+  res.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:100;color:#fff;font-family:sans-serif;padding:20px;text-align:center;';
+  res.innerHTML = `
+    <h2 style="color:#fdcb6e;margin-bottom:10px;">ЗАЕЗД ОКОНЧЕН</h2>
+    <p style="font-size:18px;margin:4px;">Дистанция: <b>${Math.floor(dist)} м</b></p>
+    <p style="font-size:18px;margin:4px;">Дрифт-скор: <b>${sc.toLocaleString('ru-RU')}</b></p>
+    <p style="font-size:18px;margin:4px;">Бонус: <b>+${fmt(bonus)}</b></p>
+    <p style="font-size:14px;margin:14px 0;color:#aaa;">Рекорд: ${sv.best} м</p>
+    <button id="res-cont" style="padding:14px 28px;margin:8px;border-radius:14px;border:none;background:#00b894;color:#fff;font-weight:900;font-size:16px;">ПРОДОЛЖИТЬ ЗА РЕКЛАМУ</button>
+    <button id="res-back" style="padding:14px 28px;margin:8px;border-radius:14px;border:none;background:#636e72;color:#fff;font-weight:900;font-size:16px;">В ГАРАЖ</button>
+  `;
+  document.body.appendChild(res);
+  document.getElementById('res-back').onclick = () => { location.reload(); };
+  document.getElementById('res-cont').onclick = () => {
+    // Заглушка: просто возвращаем в игру без рекламы (потом SDK)
+    res.remove();
+    play = true; gameOver = false;
+    // отодвигаем машину на трассу
+    pCar.position.x = rx(pCar.position.z);
+    pCar.position.y = 0.5;
+  };
+}
 
 function loop() {
   requestAnimationFrame(loop);
   const cs = CARS.at(sv.s), u = getUp(cs.id);
-  if (play) {
-    const turnRate = 0.044 + u.d * 0.002;
-    ang += st * turnRate; drf += (st * 0.48 - drf) * 0.12;
+  if (play && !gameOver) {
+    const turnRate = 0.044 + u.t * 0.002;
+    ang += st * turnRate;
     const baseSp = cs.sp + u.e * 0.025;
     const sp = baseSp * (bsh > 0 ? 1.65 : 1); if (bsh > 0) bsh--;
 
-    pCar.position.z -= Math.cos(ang) * sp; pCar.position.x -= Math.sin(ang) * sp; pCar.rotation.y = ang + drf;
-    if (Math.abs(drf) > 0.18) {
-      sc += Math.floor((10 + u.d * 3) * cs.ml); chg = Math.min(100, chg + 1.1);
-      if (chg >= 100) bBtn.classList.add('on');
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-      p.position.set(pCar.position.x + (Math.random()-0.5)*0.9, 0.25, pCar.position.z + 1.3);
-      sc_el.add(p); smk.push({ m: p, l: 18 });
-    }
-    document.getElementById('sc').innerText = sc.toLocaleString('ru-RU');
+    pCar.position.z -= Math.cos(ang) * sp;
+    pCar.position.x -= Math.sin(ang) * sp;
+    pCar.rotation.y = ang;
+    dist += sp;
+
+    // Заряд турбины от скорости
+    chg = Math.min(100, chg + 0.35 + u.t * 0.05);
+    if (chg >= 100) bBtn.classList.add('on');
+
+    document.getElementById('sc').innerText = Math.floor(dist).toLocaleString('ru-RU') + " м";
     while (lz > pCar.position.z - 140) { lz -= 3; seg(lz); }
+
+    // биом
+    const bi = Math.floor(Math.abs(pCar.position.z) / 500) % BIOMES.length;
+    if (bi !== lastBiome) {
+      lastBiome = bi;
+      const b = BIOMES[bi];
+      sc_el.background.setHex(b.bg);
+      sc_el.fog.color.setHex(b.fog);
+      gr.material.color.setHex(b.ground);
+    }
 
     for (let i = bots.length - 1; i >= 0; i--) {
       const b = bots.at(i); b.m.position.z -= b.sp;
       b.m.position.x += (rx(b.m.position.z) + b.off - b.m.position.x) * 0.08;
-      const dist = pCar.position.distanceTo(b.m.position);
+      const d = pCar.position.distanceTo(b.m.position);
 
-      if (dist < 2.65) {
+      if (d < 2.65) {
+        // ТАРАН — мало денег
         shk = 0.35;
         for (let k = 0; k < 8; k++) {
-          const d = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.3, 0.55), new THREE.MeshLambertMaterial({ color: k%2?0xff4757:0x2f3542 }));
-          d.position.copy(b.m.position); d.position.y += 0.6; sc_el.add(d);
-          deb.push({ m: d, vx: (Math.random()-0.5)*0.6, vy: 0.35, vz: (Math.random()-0.5)*0.6, l: 45 });
+          const db = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.3, 0.55), new THREE.MeshLambertMaterial({ color: k%2?0xff4757:0x2f3542 }));
+          db.position.copy(b.m.position); db.position.y += 0.6; sc_el.add(db);
+          deb.push({ m: db, vx: (Math.random()-0.5)*0.6, vy: 0.35, vz: (Math.random()-0.5)*0.6, l: 45 });
         }
         sc_el.remove(b.m); bots.splice(i, 1);
-        const rw = Math.floor((1500 + u.b * 450) * cs.ml);
+        const rw = Math.floor(300 * cs.ml);
         sv.m += rw; save(); document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
-        pop("TAKEDOWN! +" + fmt(rw));
-      } else if (!b.near && dist < 4.2 && b.m.position.z > pCar.position.z) {
+        pop("ТАРАН +" + fmt(rw));
+      } else if (!b.near && d < 4.2 && b.m.position.z > pCar.position.z) {
+        // ШАШКИ — много денег
         b.near = true;
-        const shRw = Math.floor(600 * cs.ml);
+        const shRw = Math.floor(1500 * cs.ml * (1 + u.x * 0.15));
         sv.m += shRw; save(); document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
-        pop("ШАШКИ! +" + fmt(shRw));
+        pop("ШАШКИ +" + fmt(shRw));
       }
     }
 
@@ -178,11 +247,13 @@ function loop() {
       }
     }
 
+    // Вылет с трассы
     if (Math.abs(pCar.position.x - rx(pCar.position.z)) > 15.5) {
-      const bonus = Math.floor(sc * 0.25); sv.m += bonus; save();
-      alert("ЗАЕЗД ОКОНЧЕН!\nБонус за дрифт: +" + fmt(bonus)); location.reload();
+      const bonus = Math.floor(dist * 0.5);
+      sv.m += bonus; save();
+      showResult(bonus);
     }
-  } else pCar.rotation.y += 0.015;
+  } else if (!play) pCar.rotation.y += 0.015;
 
   for (let i = smk.length - 1; i >= 0; i--) {
     const p = smk.at(i); p.m.position.y += 0.04; p.m.scale.multiplyScalar(0.93);
