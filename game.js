@@ -243,6 +243,44 @@ const SECTION_WINDOW = 12;
 const TIGHT_WINDOW = 6;
 const MAX_OCCUPIED_IN_SECTION = 2;
 
+// === ГЛОБАЛЬНЫЕ ГЕОМЕТРИИ И МАТЕРИАЛЫ (для переиспользования) ===
+const coinGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.16, 12);
+const coinMat = new THREE.MeshPhongMaterial({ color: 0xf1c40f, shininess: 90, specular: 0xfff5b0 });
+
+const debrisGeo = new THREE.BoxGeometry(0.55, 0.3, 0.55);
+const debrisMat1 = new THREE.MeshLambertMaterial({ color: 0xff4757 });
+const debrisMat2 = new THREE.MeshLambertMaterial({ color: 0x2f3542 });
+const debrisMats = [debrisMat1, debrisMat2];
+
+// Кэш шаблонов машин для ботов (чтобы не создавать геометрию каждый раз)
+const botCarTemplates = {};
+function getBotCarTemplate(carId) {
+  if (!botCarTemplates[carId]) {
+    botCarTemplates[carId] = buildCar3D(CARS[carId]);
+  }
+  return botCarTemplates[carId];
+}
+
+// Ограничение пула частиц столкновения
+const MAX_DEBRIS = 60;
+function addDebris(pos) {
+  if (deb.length >= MAX_DEBRIS) {
+    const old = deb.shift();
+    sc_el.remove(old.m);
+  }
+  const db = new THREE.Mesh(debrisGeo, debrisMats[Math.floor(Math.random() * 2)]);
+  db.position.copy(pos);
+  db.position.y += 0.6;
+  sc_el.add(db);
+  deb.push({
+    m: db,
+    vx: (Math.random() - 0.5) * 0.6,
+    vy: 0.35,
+    vz: (Math.random() - 0.5) * 0.6,
+    l: 45
+  });
+}
+
 function buildRoadChunk(zStart, zEnd) {
   const pts = [];
   for (let z = zStart; z >= zEnd; z -= STEP) pts.push(z);
@@ -305,10 +343,7 @@ function buildRoadChunk(zStart, zEnd) {
 function spawnCoinAt(z) {
   const x = rx(z);
   const lane = LANES[Math.floor(Math.random() * LANES.length)];
-  const cn = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.48, 0.48, 0.16, 12),
-    new THREE.MeshPhongMaterial({ color: 0xf1c40f, shininess: 90, specular: 0xfff5b0 })
-  );
+  const cn = new THREE.Mesh(coinGeo, coinMat);
   cn.rotation.x = Math.PI / 2;
   cn.position.set(x + lane + (Math.random() - 0.5) * 1.2, 0.72, z);
   sc_el.add(cn);
@@ -370,7 +405,7 @@ function spawnBotAt(z, forcedLane) {
 
     const x = rx(z);
     const rndCar = CARS.at(Math.floor(Math.random() * 6));
-    const bm = buildCar3D(rndCar);
+    const bm = getBotCarTemplate(rndCar.id).clone();
     bm.position.set(x + lane, 0, z);
 
     const dxRoad = rx(z - 1.5) - x;
@@ -386,7 +421,8 @@ function spawnBotAt(z, forcedLane) {
       baseSp: baseSp,
       sp: baseSp,
       changeTimer: 3 + Math.random() * 6,
-      near: false
+      near: false,
+      steer: 0
     });
     return true;
   }
@@ -404,6 +440,7 @@ function relocateBot(b, baseZ) {
         b.targetLane = lane;
         b.sp = b.baseSp;
         b.near = false;
+        b.steer = 0;
         const roadX = rx(z);
         b.m.position.set(roadX + lane, 0, z);
         b.m.rotation.y = -Math.atan2(rx(z - 1.5) - roadX, 1.5);
@@ -447,6 +484,22 @@ function cleanupBehind() {
         if (m.geometry) m.geometry.dispose();
       });
       roadChunks.splice(i, 1);
+    }
+  }
+
+  for (let i = bots.length - 1; i >= 0; i--) {
+    const b = bots[i];
+    if (b.z > pCar.position.z + 120) {
+      sc_el.remove(b.m);
+      bots.splice(i, 1);
+    }
+  }
+
+  for (let i = coins.length - 1; i >= 0; i--) {
+    const c = coins[i];
+    if (c.position.z > pCar.position.z + 50) {
+      sc_el.remove(c);
+      coins.splice(i, 1);
     }
   }
 }
@@ -531,126 +584,14 @@ function updateTraffic(cs, u) {
       }
     }
 
-    b.curLane += (b.targetLane - b.curLane) * 0.045;
+    const laneDiff = b.targetLane - b.curLane;
+    b.curLane += laneDiff * 0.045;
+
+    const steerTarget = Math.max(-0.18, Math.min(0.18, laneDiff * 0.06));
+    b.steer += (steerTarget - b.steer) * 0.1;
 
     const roadX = rx(b.z);
     b.m.position.set(roadX + b.curLane, 0, b.z);
 
     const dxRoad = rx(b.z - 1.5) - roadX;
-    const baseYaw = -Math.atan2(dxRoad, 1.5);
-    const steerYaw = Math.max(-0.15, Math.min(0.15, (b.targetLane - b.curLane) * 0.055));
-    b.m.rotation.y = baseYaw + steerYaw;
-
-    if (b.z > pCar.position.z + 35) {
-      relocateBot(b, pCar.position.z - 75 - Math.random() * 50);
-      continue;
-    }
-
-    const d = pCar.position.distanceTo(b.m.position);
-
-    if (d < 2.6) {
-      shk = 0.35;
-      for (let k = 0; k < 8; k++) {
-        const db = new THREE.Mesh(
-          new THREE.BoxGeometry(0.55, 0.3, 0.55),
-          new THREE.MeshLambertMaterial({ color: k % 2 ? 0xff4757 : 0x2f3542 })
-        );
-        db.position.copy(b.m.position);
-        db.position.y += 0.6;
-        sc_el.add(db);
-        deb.push({
-          m: db,
-          vx: (Math.random() - 0.5) * 0.6,
-          vy: 0.35,
-          vz: (Math.random() - 0.5) * 0.6,
-          l: 45
-        });
-      }
-      sc_el.remove(b.m);
-      bots.splice(i, 1);
-      const rw = Math.floor(300 * cs.ml);
-      sv.m += rw;
-      save();
-      document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
-      pop("ТАРАН +" + fmt(rw));
-      spawnBotAt(pCar.position.z - 95 - Math.random() * 50);
-    } else if (!b.near && d < 4.3) {
-      b.near = true;
-      const shRw = Math.floor(1500 * cs.ml * (1 + u.x * 0.15));
-      sv.m += shRw;
-      save();
-      document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
-      pop("ШАШКИ +" + fmt(shRw));
-    }
-  }
-}
-
-function loop() {
-  requestAnimationFrame(loop);
-  const cs = CARS.at(sv.s), u = getUp(cs.id);
-  if (play && !gameOver) {
-    const turnRate = 0.044 + u.t * 0.002;
-    ang += st * turnRate;
-    const baseSp = cs.sp + u.e * 0.025;
-    const sp = baseSp * (bsh > 0 ? 1.65 : 1); if (bsh > 0) bsh--;
-
-    pCar.position.z -= Math.cos(ang) * sp;
-    pCar.position.x -= Math.sin(ang) * sp;
-    pCar.rotation.y = ang;
-    dist += sp;
-
-    chg = Math.min(100, chg + 0.35 + u.t * 0.05);
-    if (chg >= 100) bBtn.classList.add('on');
-
-    document.getElementById('sc').innerText = Math.floor(dist).toLocaleString('ru-RU') + " м";
-    extendRoadTo(pCar.position.z - 240);
-    cleanupBehind();
-
-    const bi = ((Math.floor(Math.abs(pCar.position.z) / 500) % BIOMES.length) + BIOMES.length) % BIOMES.length;
-    if (bi !== lastBiome) {
-      lastBiome = bi;
-      const b = BIOMES[bi] || BIOMES[0];
-      sc_el.background = b.sky;
-      sc_el.fog.color.setHex(b.fog);
-      gr.material.color.setHex(b.ground);
-    }
-
-    updateTraffic(cs, u);
-
-    for (let i = coins.length - 1; i >= 0; i--) {
-      const c = coins.at(i); c.rotation.z += 0.08;
-      if (c.position.z > pCar.position.z + 30) {
-        sc_el.remove(c); coins.splice(i, 1); continue;
-      }
-      if (pCar.position.distanceTo(c.position) < 2.3) {
-        sc_el.remove(c); coins.splice(i, 1);
-        sv.m += Math.floor(250 * cs.ml); save(); document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
-      }
-    }
-
-    if (Math.abs(pCar.position.x - rx(pCar.position.z)) > 15.5) {
-      const bonus = Math.floor(dist * 0.5);
-      sv.m += bonus; save();
-      showResult(bonus);
-    }
-  } else if (!play) pCar.rotation.y += 0.015;
-
-  for (let i = smk.length - 1; i >= 0; i--) {
-    const p = smk.at(i); p.m.position.y += 0.04; p.m.scale.multiplyScalar(0.93);
-    if (--p.l <= 0) { sc_el.remove(p.m); smk.splice(i, 1); }
-  }
-  for (let i = deb.length - 1; i >= 0; i--) {
-    const d = deb.at(i); d.m.position.x += d.vx; d.m.position.y += d.vy; d.m.position.z += d.vz; d.vy -= 0.025; d.m.rotation.x += 0.15;
-    if (--d.l <= 0) { sc_el.remove(d.m); deb.splice(i, 1); }
-  }
-
-  gr.position.z = pCar.position.z;
-  const sx = shk > 0 ? (Math.random() - 0.5) * 0.8 : 0; if (shk > 0) shk -= 0.016;
-  const aspect = innerWidth / innerHeight;
-  const camY = aspect < 1 ? 20 : 16;
-  const camZ = aspect < 1 ? 18 : 14;
-  cam.position.set(pCar.position.x + sx, camY, pCar.position.z + camZ);
-  cam.lookAt(pCar.position.x, 0, pCar.position.z - 8);
-  ren.render(sc_el, cam);
-}
-loop();
+    const baseYaw = -Math.atan2
