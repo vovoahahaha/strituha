@@ -234,6 +234,15 @@ const LANES = [-7.5, 0, 7.5];
 const STEP = 1.5;
 const CHUNK_LEN = 60;
 
+// === ПАРАМЕТРЫ ТРАФИКА ===
+const BODY_LEN = 3.5;
+const MIN_LANE_GAP = BODY_LEN * 5;
+const FOLLOW_GAP = BODY_LEN * 2.5;
+const STOP_GAP = BODY_LEN * 1.3;
+const SECTION_WINDOW = 12;
+const TIGHT_WINDOW = 6;
+const MAX_OCCUPIED_IN_SECTION = 2;
+
 function buildRoadChunk(zStart, zEnd) {
   const pts = [];
   for (let z = zStart; z >= zEnd; z -= STEP) pts.push(z);
@@ -306,29 +315,103 @@ function spawnCoinAt(z) {
   coins.push(cn);
 }
 
+function getOccupiedLanesInWindow(z, windowSize, excludeBot) {
+  const occupied = new Set();
+  for (const other of bots) {
+    if (other === excludeBot) continue;
+    if (Math.abs(other.z - z) < windowSize) {
+      let nearest = LANES[0];
+      let bestD = Infinity;
+      for (const l of LANES) {
+        const d = Math.abs(other.curLane - l);
+        if (d < bestD) { bestD = d; nearest = l; }
+      }
+      occupied.add(nearest);
+    }
+  }
+  return occupied;
+}
+
+function canSpawnAt(z, lane, excludeBot) {
+  for (const other of bots) {
+    if (other === excludeBot) continue;
+    if (Math.abs(other.curLane - lane) < 2.8 && Math.abs(other.z - z) < MIN_LANE_GAP) {
+      return false;
+    }
+  }
+
+  const tightOccupied = getOccupiedLanesInWindow(z, TIGHT_WINDOW, excludeBot);
+  if (tightOccupied.size >= 1) return false;
+
+  const sectionOccupied = getOccupiedLanesInWindow(z, SECTION_WINDOW, excludeBot);
+  if (sectionOccupied.size >= MAX_OCCUPIED_IN_SECTION) return false;
+  if (sectionOccupied.has(lane)) return false;
+
+  return true;
+}
+
+function canChangeLane(b, nl) {
+  for (const other of bots) {
+    if (other === b) continue;
+    if (Math.abs(other.curLane - nl) < 2.8 && Math.abs(other.z - b.z) < MIN_LANE_GAP) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function spawnBotAt(z, forcedLane) {
-  const x = rx(z);
-  const rndCar = CARS.at(Math.floor(Math.random() * 6));
-  const bm = buildCar3D(rndCar);
-  const lane = forcedLane !== undefined ? forcedLane : LANES[Math.floor(Math.random() * LANES.length)];
-  bm.position.set(x + lane, 0, z);
+  const candidates = forcedLane !== undefined
+    ? [forcedLane]
+    : [...LANES].sort(() => Math.random() - 0.5);
 
-  // Правильный поворот носа по трассе (нос смотрит в -Z)
-  const dxRoad = rx(z - 1.5) - x;
-  bm.rotation.y = -Math.atan2(dxRoad, 1.5);
-  sc_el.add(bm);
+  for (const lane of candidates) {
+    if (!canSpawnAt(z, lane)) continue;
 
-  const baseSp = 0.26 + Math.random() * 0.12;
-  bots.push({
-    m: bm,
-    z: z,
-    curLane: lane,
-    targetLane: lane,
-    baseSp: baseSp,
-    sp: baseSp,
-    changeTimer: 3 + Math.random() * 6,
-    near: false
-  });
+    const x = rx(z);
+    const rndCar = CARS.at(Math.floor(Math.random() * 6));
+    const bm = buildCar3D(rndCar);
+    bm.position.set(x + lane, 0, z);
+
+    const dxRoad = rx(z - 1.5) - x;
+    bm.rotation.y = -Math.atan2(dxRoad, 1.5);
+    sc_el.add(bm);
+
+    const baseSp = 0.26 + Math.random() * 0.12;
+    bots.push({
+      m: bm,
+      z: z,
+      curLane: lane,
+      targetLane: lane,
+      baseSp: baseSp,
+      sp: baseSp,
+      changeTimer: 3 + Math.random() * 6,
+      near: false
+    });
+    return true;
+  }
+  return false;
+}
+
+function relocateBot(b, baseZ) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const z = baseZ - attempt * 45;
+    const lanes = [...LANES].sort(() => Math.random() - 0.5);
+    for (const lane of lanes) {
+      if (canSpawnAt(z, lane, b)) {
+        b.z = z;
+        b.curLane = lane;
+        b.targetLane = lane;
+        b.sp = b.baseSp;
+        b.near = false;
+        const roadX = rx(z);
+        b.m.position.set(roadX + lane, 0, z);
+        b.m.rotation.y = -Math.atan2(rx(z - 1.5) - roadX, 1.5);
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 let roadEndZ = 27;
@@ -345,7 +428,9 @@ function extendRoadTo(targetZ) {
       distSinceCoin += STEP;
       distSinceBot += STEP;
       if (distSinceCoin >= 14) { distSinceCoin = 0; spawnCoinAt(z); }
-      if (distSinceBot >= 24 && z < -20) { distSinceBot = 0; spawnBotAt(z); }
+      if (distSinceBot >= 16 && z < -20) {
+        if (spawnBotAt(z)) distSinceBot = 0;
+      }
     }
     roadEndZ = chunkEnd;
   }
@@ -400,6 +485,106 @@ function showResult(bonus) {
   };
 }
 
+function updateTraffic(cs, u) {
+  for (let i = bots.length - 1; i >= 0; i--) {
+    const b = bots.at(i);
+
+    let lead = null;
+    let minGap = Infinity;
+    for (const other of bots) {
+      if (other === b) continue;
+      if (Math.abs(other.curLane - b.curLane) < 2.8) {
+        const gap = b.z - other.z;
+        if (gap > 0 && gap < minGap) {
+          minGap = gap;
+          lead = other;
+        }
+      }
+    }
+
+    let desiredSp = b.baseSp;
+    if (lead && minGap < FOLLOW_GAP) {
+      desiredSp = Math.min(b.baseSp, lead.sp * 0.96);
+    }
+    if (lead && minGap < STOP_GAP) {
+      desiredSp = Math.min(desiredSp, 0.05);
+    }
+    b.sp += (desiredSp - b.sp) * 0.1;
+    b.z -= b.sp;
+
+    if (lead && (b.z - lead.z) < BODY_LEN * 1.2) {
+      b.z = lead.z + BODY_LEN * 1.2;
+      b.sp = Math.min(b.sp, lead.sp * 0.9);
+    }
+
+    b.changeTimer -= 0.016;
+    if (b.changeTimer <= 0) {
+      b.changeTimer = 3.5 + Math.random() * 6;
+      const candidates = LANES
+        .filter(l => l !== b.targetLane)
+        .sort(() => Math.random() - 0.5);
+      for (const nl of candidates) {
+        if (canChangeLane(b, nl)) {
+          b.targetLane = nl;
+          break;
+        }
+      }
+    }
+
+    b.curLane += (b.targetLane - b.curLane) * 0.045;
+
+    const roadX = rx(b.z);
+    b.m.position.set(roadX + b.curLane, 0, b.z);
+
+    const dxRoad = rx(b.z - 1.5) - roadX;
+    const baseYaw = -Math.atan2(dxRoad, 1.5);
+    const steerYaw = Math.max(-0.15, Math.min(0.15, (b.targetLane - b.curLane) * 0.055));
+    b.m.rotation.y = baseYaw + steerYaw;
+
+    if (b.z > pCar.position.z + 35) {
+      relocateBot(b, pCar.position.z - 75 - Math.random() * 50);
+      continue;
+    }
+
+    const d = pCar.position.distanceTo(b.m.position);
+
+    if (d < 2.6) {
+      shk = 0.35;
+      for (let k = 0; k < 8; k++) {
+        const db = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.3, 0.55),
+          new THREE.MeshLambertMaterial({ color: k % 2 ? 0xff4757 : 0x2f3542 })
+        );
+        db.position.copy(b.m.position);
+        db.position.y += 0.6;
+        sc_el.add(db);
+        deb.push({
+          m: db,
+          vx: (Math.random() - 0.5) * 0.6,
+          vy: 0.35,
+          vz: (Math.random() - 0.5) * 0.6,
+          l: 45
+        });
+      }
+      sc_el.remove(b.m);
+      bots.splice(i, 1);
+      const rw = Math.floor(300 * cs.ml);
+      sv.m += rw;
+      save();
+      document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
+      pop("ТАРАН +" + fmt(rw));
+      spawnBotAt(pCar.position.z - 95 - Math.random() * 50);
+    } else if (!b.near && d < 4.3) {
+      b.near = true;
+      const shRw = Math.floor(1500 * cs.ml * (1 + u.x * 0.15));
+      sv.m += shRw;
+      save();
+      document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
+      pop("ШАШКИ +" + fmt(shRw));
+    }
+  }
+}
+
 function loop() {
   requestAnimationFrame(loop);
   const cs = CARS.at(sv.s), u = getUp(cs.id);
@@ -430,96 +615,7 @@ function loop() {
       gr.material.color.setHex(b.ground);
     }
 
-    // === ТРАФИК НА РЕЛЬСАХ ===
-    for (let i = bots.length - 1; i >= 0; i--) {
-      const b = bots.at(i);
-
-      // Проверяем, есть ли машина впереди в той же полосе
-      let minGap = 999;
-      for (const other of bots) {
-        if (other === b) continue;
-        const dz = b.z - other.z;
-        if (dz > 0 && dz < 14 && Math.abs(other.curLane - b.curLane) < 2.5) {
-          if (dz < minGap) minGap = dz;
-        }
-      }
-
-      let desiredSp = b.baseSp;
-      if (minGap < 9) desiredSp = b.baseSp * 0.6;
-      if (minGap < 4.5) desiredSp = 0.08;
-
-      b.sp += (desiredSp - b.sp) * 0.08;
-      b.z -= b.sp;
-
-      // Перестроение раз в несколько секунд (только в свободную полосу)
-      b.changeTimer -= 0.016;
-      if (b.changeTimer <= 0) {
-        b.changeTimer = 3.5 + Math.random() * 6;
-        const candidates = LANES.filter(l => l !== b.targetLane).sort(() => Math.random() - 0.5);
-        for (const nl of candidates) {
-          let clear = true;
-          for (const other of bots) {
-            if (other === b) continue;
-            if (Math.abs(other.z - b.z) < 16 && Math.abs(other.curLane - nl) < 3.2) {
-              clear = false; break;
-            }
-          }
-          if (clear) { b.targetLane = nl; break; }
-        }
-      }
-
-      // Плавный сдвиг вбок
-      b.curLane += (b.targetLane - b.curLane) * 0.045;
-
-      // Жёсткая привязка к центру дороги — с трассы не улетит
-      const roadX = rx(b.z);
-      b.m.position.set(roadX + b.curLane, 0, b.z);
-
-      // Реальный поворот машины: по изгибу дороги + лёгкий доворот при перестроении
-      const dxRoad = rx(b.z - 1.5) - roadX;
-      const baseYaw = -Math.atan2(dxRoad, 1.5);
-      const steerYaw = Math.max(-0.15, Math.min(0.15, (b.targetLane - b.curLane) * 0.055));
-      b.m.rotation.y = baseYaw + steerYaw;
-
-      // Уехал далеко назад — переносим вперёд в свободную полосу
-      if (b.z > pCar.position.z + 35) {
-        const newZ = pCar.position.z - 75 - Math.random() * 75;
-        const newLane = LANES[Math.floor(Math.random() * LANES.length)];
-        b.z = newZ;
-        b.curLane = newLane;
-        b.targetLane = newLane;
-        b.sp = b.baseSp;
-        b.near = false;
-        const nxRoad = rx(newZ);
-        b.m.position.set(nxRoad + newLane, 0, newZ);
-        b.m.rotation.y = -Math.atan2(rx(newZ - 1.5) - nxRoad, 1.5);
-        continue;
-      }
-
-      const d = pCar.position.distanceTo(b.m.position);
-
-      if (d < 2.6) {
-        // ТАРАН (в 5 раз дешевле шашек)
-        shk = 0.35;
-        for (let k = 0; k < 8; k++) {
-          const db = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.3, 0.55), new THREE.MeshLambertMaterial({ color: k % 2 ? 0xff4757 : 0x2f3542 }));
-          db.position.copy(b.m.position); db.position.y += 0.6; sc_el.add(db);
-          deb.push({ m: db, vx: (Math.random() - 0.5) * 0.6, vy: 0.35, vz: (Math.random() - 0.5) * 0.6, l: 45 });
-        }
-        sc_el.remove(b.m); bots.splice(i, 1);
-        const rw = Math.floor(300 * cs.ml);
-        sv.m += rw; save(); document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
-        pop("ТАРАН +" + fmt(rw));
-        // Подкидываем новый трафик впереди
-        spawnBotAt(pCar.position.z - 95 - Math.random() * 50);
-      } else if (!b.near && d < 4.3) {
-        // ШАШКИ — проезд впритирку (сразу кайф и бабки)
-        b.near = true;
-        const shRw = Math.floor(1500 * cs.ml * (1 + u.x * 0.15));
-        sv.m += shRw; save(); document.getElementById('hm').innerText = sv.m.toLocaleString('ru-RU');
-        pop("ШАШКИ +" + fmt(shRw));
-      }
-    }
+    updateTraffic(cs, u);
 
     for (let i = coins.length - 1; i >= 0; i--) {
       const c = coins.at(i); c.rotation.z += 0.08;
